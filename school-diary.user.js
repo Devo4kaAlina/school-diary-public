@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Diary+
-// @version      0.0.1
+// @version      0.0.2
 // @downloadURL  https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.user.js
 // @updateURL    https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.meta.js
 // @match        https://vseosvita.ua/go/olp/study/diary*
@@ -167,213 +167,6 @@
 		DiaryStateStatus["ready"] = "ready";
 		return DiaryStateStatus;
 	}({});
-	var DEFAULT_SEARCH_PARAMS = {
-		isAjax: "1",
-		isAjaxUrl: "https://vseosvita.ua/go/olp/study/diary",
-		user_key: "",
-		auth_mode: "pupil"
-	};
-	var DEFAULT_REQUEST_BODY = {
-		access: "",
-		year: "2026",
-		dt_from: "2026-09-01",
-		dt_finish: "2026-12-27"
-	};
-	var getAPIResults = async (searchParams = DEFAULT_SEARCH_PARAMS, requestBody = DEFAULT_REQUEST_BODY) => {
-		const mergedSearchParams = {
-			...DEFAULT_SEARCH_PARAMS,
-			...searchParams
-		};
-		const params = new URLSearchParams(mergedSearchParams);
-		const mergedRequestBody = {
-			...DEFAULT_REQUEST_BODY,
-			...requestBody
-		};
-		const body = new FormData();
-		body.append("access", mergedRequestBody.access);
-		body.append("year", mergedRequestBody.year);
-		body.append("dt_from", mergedRequestBody.dt_from);
-		body.append("dt_finish", mergedRequestBody.dt_finish);
-		return await (await fetch(`https://school.vseosvita.ua/ext/diary-cabinet/diary/init?${params}`, {
-			method: "POST",
-			body,
-			credentials: "include"
-		})).json();
-	};
-	function normalize(raw) {
-		const journals = new Map(raw.journals.map((j) => [j.id, j]));
-		const teachers = new Map(raw.teachers.map((t) => [t.id, t.full_name]));
-		const cells = new Map(raw.cells.map((c) => [c.id_column, c]));
-		const absenceById = new Map(raw.absenceTypes.map((t) => [t.id, t]));
-		const absenceByConst = new Map(raw.absenceTypes.map((t) => [t.const_num, t]));
-		const lessons = [];
-		for (const col of raw.columns) {
-			if (col.is_archive) continue;
-			const journal = journals.get(col.id_journal);
-			if (!journal) {
-				console.warn("[diary] journal not found for column", col.id);
-				continue;
-			}
-			const cell = cells.get(col.id);
-			const mm = cell?.cellMark;
-			const mark = mm && !mm.isDraftMark && typeof mm.cell_mark === "number" ? mm.cell_mark : null;
-			let absence = null;
-			if (cell?.absence) {
-				const t = absenceById.get(cell.absence.id_absence_type) ?? absenceByConst.get(cell.absence.id_absence_type);
-				absence = {
-					short: t?.title_short ?? "Н",
-					title: t?.title ?? "Відсутній"
-				};
-			}
-			const homework = col.homeworks.filter((h) => h.content_text.trim() !== "").map((h) => ({
-				id: h.id,
-				text: h.content_text.trim()
-			}));
-			lessons.push({
-				id: col.id,
-				date: col.ktp_date,
-				subjectId: journal.id,
-				subject: journal.title,
-				colorNum: journal.color_num,
-				teacher: teachers.get(col.id_teacher) ?? teachers.get(journal.id_teacher) ?? null,
-				topic: col.topics[0]?.title.trim() || null,
-				homework,
-				mark,
-				absence
-			});
-		}
-		const sortNum = (id) => journals.get(id)?.sort_num ?? 0;
-		return lessons.sort((a, b) => a.date.localeCompare(b.date) || sortNum(a.subjectId) - sortNum(b.subjectId) || a.id - b.id);
-	}
-	function normalizeSubjects(raw) {
-		return raw.journals.filter((j) => !j.is_archive).map((j) => ({
-			id: j.id,
-			title: j.title,
-			colorNum: j.color_num
-		})).sort((a, b) => a.title.localeCompare(b.title, "uk"));
-	}
-	var USER_KEY_KEY = "userKey";
-	var ACCESS_KEY = "accessKey";
-	var getAccessItems = () => {
-		try {
-			return {
-				userKey: localStorage.getItem(USER_KEY_KEY),
-				accessKey: localStorage.getItem(ACCESS_KEY)
-			};
-		} catch (error) {
-			return null;
-		}
-	};
-	var setAccessItems = (userKey, accessKey) => {
-		try {
-			if (!userKey || !accessKey) return false;
-			localStorage.setItem(USER_KEY_KEY, userKey);
-			localStorage.setItem(ACCESS_KEY, accessKey);
-			return true;
-		} catch (error) {
-			return false;
-		}
-	};
-	var buildRequest = () => {
-		const accessValues = getAccessItems();
-		const key = accessValues?.userKey;
-		const access = accessValues?.accessKey;
-		const year = new Date().getFullYear().toString();
-		return {
-			query: { user_key: `${key}@${access}` },
-			body: {
-				access,
-				year
-			}
-		};
-	};
-	async function loadDiary(opts) {
-		const { query, body } = await buildRequest();
-		const raw = await getAPIResults(query, body);
-		const lessons = normalize(raw.data);
-		const subjects = normalizeSubjects(raw.data);
-		console.log("raw", raw);
-		console.log("lessons", lessons.length, "with marks", lessons.filter((l) => l.mark != null).length, "absences", lessons.filter((l) => l.absence).length);
-		console.table(lessons);
-		return {
-			lessons,
-			subjects
-		};
-	}
-	var f = 0;
-	Array.isArray;
-	function u(e, t, n, o, i, u) {
-		t || (t = {});
-		var a, c, p = t;
-		if ("ref" in p) for (c in p = {}, t) "ref" == c ? a = t[c] : p[c] = t[c];
-		var l = {
-			type: e,
-			props: p,
-			key: n,
-			ref: a,
-			__k: null,
-			__: null,
-			__b: 0,
-			__e: null,
-			__c: null,
-			constructor: void 0,
-			__v: --f,
-			__i: -1,
-			__u: 0,
-			__source: i,
-			__self: u
-		};
-		if ("function" == typeof e && (a = e.defaultProps)) for (c in a) void 0 === p[c] && (p[c] = a[c]);
-		return preact.options.vnode && preact.options.vnode(l), l;
-	}
-	var initialState = {
-		status: DiaryStateStatus.idle,
-		message: "",
-		lessons: [],
-		subjects: [],
-		loadedAt: 0
-	};
-	var DiaryContext = (0, preact.createContext)([initialState, { load: (opts) => {
-		throw new Error("DiaryContextProvider is not initialized");
-	} }]);
-	var useDiaryContext = () => {
-		return x(DiaryContext);
-	};
-	var DiaryContextProvider = ({ children }) => {
-		const [state, setState] = d(initialState);
-		const requestId = A(0);
-		const load = q(async (opts) => {
-			const id = ++requestId.current;
-			setState((s) => ({
-				...s,
-				status: DiaryStateStatus.loading,
-				message: ""
-			}));
-			try {
-				const data = await loadDiary(opts);
-				if (id !== requestId.current) return;
-				setState({
-					status: DiaryStateStatus.ready,
-					message: "",
-					lessons: data.lessons,
-					subjects: data.subjects,
-					loadedAt: Date.now()
-				});
-			} catch (e) {
-				if (id !== requestId.current) return;
-				setState((s) => ({
-					...s,
-					status: DiaryStateStatus.error,
-					message: e instanceof Error ? e.message : String(e)
-				}));
-			}
-		}, []);
-		const actions = T(() => ({ load }), [load]);
-		return u(DiaryContext, {
-			value: T(() => [state, actions], [state, actions]),
-			children
-		});
-	};
 	var LOCALE = "uk-UA";
 	var pad = (n) => String(n).padStart(2, "0");
 	function parseISO(iso) {
@@ -417,6 +210,240 @@
 		const end = parseISO(addDays(weekStart, 5));
 		return `${start.getMonth() === end.getMonth() ? String(start.getDate()) : fmtDayMonth.format(start)} – ${fmtDayMonth.format(end)} ${end.getFullYear()}`;
 	}
+	function studyYearRange(iso) {
+		const [y, m] = iso.split("-").map(Number);
+		const start = m >= 9 ? y : y - 1;
+		return {
+			year: String(start),
+			from: `${start}-09-01`,
+			to: `${start + 1}-06-30`
+		};
+	}
+	var DEFAULT_SEARCH_PARAMS = {
+		isAjax: "1",
+		isAjaxUrl: "https://vseosvita.ua/go/olp/study/diary",
+		user_key: "",
+		auth_mode: "pupil"
+	};
+	var defaultRequestBody = () => {
+		const { year, from, to } = studyYearRange(todayISO());
+		return {
+			access: "",
+			year,
+			dt_from: from,
+			dt_finish: to
+		};
+	};
+	var getAPIResults = async (searchParams = {}, requestBody = {}) => {
+		const params = new URLSearchParams({
+			...DEFAULT_SEARCH_PARAMS,
+			...searchParams
+		});
+		const merged = {
+			...defaultRequestBody(),
+			...requestBody
+		};
+		const body = new FormData();
+		body.append("access", merged.access);
+		body.append("year", merged.year);
+		body.append("dt_from", merged.dt_from);
+		body.append("dt_finish", merged.dt_finish);
+		const res = await fetch(`https://school.vseosvita.ua/ext/diary-cabinet/diary/init?${params}`, {
+			method: "POST",
+			body,
+			credentials: "include"
+		});
+		if (!res.ok) throw new Error(`сервер відповів з кодом ${res.status}`);
+		const data = (await res.json().catch(() => null))?.data;
+		if (!data || !Array.isArray(data.columns) || !Array.isArray(data.journals)) throw new Error("неочікувана відповідь сервера (можливо, ключі доступу недійсні — натисни «Вийти» і введи їх знову)");
+		return data;
+	};
+	function htmlToText(html) {
+		const withBreaks = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6])>/gi, "\n");
+		return (new DOMParser().parseFromString(withBreaks, "text/html").body.textContent ?? "").replace(/\n{3,}/g, "\n\n");
+	}
+	function normalize(raw) {
+		const journals = new Map(raw.journals.map((j) => [j.id, j]));
+		const teachers = new Map(raw.teachers.map((t) => [t.id, t.full_name]));
+		const cells = new Map(raw.cells.map((c) => [c.id_column, c]));
+		const absenceById = new Map(raw.absenceTypes.map((t) => [t.id, t]));
+		const absenceByConst = new Map(raw.absenceTypes.map((t) => [t.const_num, t]));
+		const lessons = [];
+		for (const col of raw.columns) {
+			if (col.is_archive) continue;
+			const journal = journals.get(col.id_journal);
+			if (!journal) {
+				console.warn("[diary] journal not found for column", col.id);
+				continue;
+			}
+			const cell = cells.get(col.id);
+			const mm = cell?.cellMark;
+			const mark = mm && !mm.isDraftMark && typeof mm.cell_mark === "number" ? mm.cell_mark : null;
+			let absence = null;
+			if (cell?.absence) {
+				const t = absenceById.get(cell.absence.id_absence_type) ?? absenceByConst.get(cell.absence.id_absence_type);
+				absence = {
+					short: t?.title_short ?? "Н",
+					title: t?.title ?? "Відсутній"
+				};
+			}
+			const homework = col.homeworks.map((h) => ({
+				id: h.id,
+				text: (h.is_html ? htmlToText(h.content_text) : h.content_text).trim()
+			})).filter((h) => h.text !== "");
+			lessons.push({
+				id: col.id,
+				date: col.ktp_date,
+				subjectId: journal.id,
+				subject: journal.title,
+				colorNum: journal.color_num,
+				teacher: teachers.get(col.id_teacher) ?? teachers.get(journal.id_teacher) ?? null,
+				topic: col.topics[0]?.title.trim() || null,
+				homework,
+				mark,
+				absence
+			});
+		}
+		const sortNum = (id) => journals.get(id)?.sort_num ?? 0;
+		return lessons.sort((a, b) => a.date.localeCompare(b.date) || sortNum(a.subjectId) - sortNum(b.subjectId) || a.id - b.id);
+	}
+	function normalizeSubjects(raw) {
+		return raw.journals.filter((j) => !j.is_archive).map((j) => ({
+			id: j.id,
+			title: j.title,
+			colorNum: j.color_num
+		})).sort((a, b) => a.title.localeCompare(b.title, "uk"));
+	}
+	var USER_KEY_KEY = "userKey";
+	var ACCESS_KEY = "accessKey";
+	var getAccessItems = () => {
+		try {
+			return {
+				userKey: localStorage.getItem(USER_KEY_KEY),
+				accessKey: localStorage.getItem(ACCESS_KEY)
+			};
+		} catch {
+			return null;
+		}
+	};
+	var setAccessItems = (userKey, accessKey) => {
+		try {
+			if (!userKey || !accessKey) return false;
+			localStorage.setItem(USER_KEY_KEY, userKey);
+			localStorage.setItem(ACCESS_KEY, accessKey);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	var clearAccessItems = () => {
+		try {
+			localStorage.removeItem(USER_KEY_KEY);
+			localStorage.removeItem(ACCESS_KEY);
+		} catch {}
+	};
+	var buildRequest = () => {
+		const { userKey, accessKey } = getAccessItems() ?? {};
+		if (!userKey || !accessKey) throw new Error("не задано ключі доступу — натисни «Вийти» і введи їх знову");
+		return {
+			query: { user_key: `${userKey}@${accessKey}` },
+			body: { access: accessKey }
+		};
+	};
+	async function loadDiary() {
+		const { query, body } = buildRequest();
+		const raw = await getAPIResults(query, body);
+		return {
+			lessons: normalize(raw),
+			subjects: normalizeSubjects(raw)
+		};
+	}
+	var f = 0;
+	Array.isArray;
+	function u(e, t, n, o, i, u) {
+		t || (t = {});
+		var a, c, p = t;
+		if ("ref" in p) for (c in p = {}, t) "ref" == c ? a = t[c] : p[c] = t[c];
+		var l = {
+			type: e,
+			props: p,
+			key: n,
+			ref: a,
+			__k: null,
+			__: null,
+			__b: 0,
+			__e: null,
+			__c: null,
+			constructor: void 0,
+			__v: --f,
+			__i: -1,
+			__u: 0,
+			__source: i,
+			__self: u
+		};
+		if ("function" == typeof e && (a = e.defaultProps)) for (c in a) void 0 === p[c] && (p[c] = a[c]);
+		return preact.options.vnode && preact.options.vnode(l), l;
+	}
+	var initialState = {
+		status: DiaryStateStatus.idle,
+		message: "",
+		lessons: [],
+		subjects: [],
+		loadedAt: 0
+	};
+	var DiaryContext = (0, preact.createContext)([initialState, {
+		load: () => {
+			throw new Error("DiaryContextProvider is not initialized");
+		},
+		reset: () => {
+			throw new Error("DiaryContextProvider is not initialized");
+		}
+	}]);
+	var useDiaryContext = () => {
+		return x(DiaryContext);
+	};
+	var DiaryContextProvider = ({ children }) => {
+		const [state, setState] = d(initialState);
+		const requestId = A(0);
+		const load = q(async () => {
+			const id = ++requestId.current;
+			setState((s) => ({
+				...s,
+				status: DiaryStateStatus.loading,
+				message: ""
+			}));
+			try {
+				const data = await loadDiary();
+				if (id !== requestId.current) return;
+				setState({
+					status: DiaryStateStatus.ready,
+					message: "",
+					lessons: data.lessons,
+					subjects: data.subjects,
+					loadedAt: Date.now()
+				});
+			} catch (e) {
+				if (id !== requestId.current) return;
+				setState((s) => ({
+					...s,
+					status: DiaryStateStatus.error,
+					message: e instanceof Error ? e.message : String(e)
+				}));
+			}
+		}, []);
+		const reset = q(() => {
+			requestId.current++;
+			setState(initialState);
+		}, []);
+		const actions = T(() => ({
+			load,
+			reset
+		}), [load, reset]);
+		return u(DiaryContext, {
+			value: T(() => [state, actions], [state, actions]),
+			children
+		});
+	};
 	var emptyWeek = () => Array.from({ length: 6 }, () => []);
 	function emptySchedule(today) {
 		return {
@@ -668,13 +695,12 @@
 		const [isInfoOpen, setIsInfoOpen] = d(false);
 		const style = slot.subjectId != null ? `--c:${subjectColor(slot.colorNum)}` : void 0;
 		const due = slot.due;
-		console.log("slot", slot, "due", due, "done", done);
 		const handleInfoClick = (e) => {
 			e.stopPropagation();
 			e.preventDefault();
 			setIsInfoOpen((o) => !o);
 		};
-		const closeInfoModal = (e) => {
+		const closeInfoModal = () => {
 			setIsInfoOpen(false);
 		};
 		const renderLessonTopic = () => {
@@ -702,7 +728,7 @@
 					class: "dp-subject",
 					style,
 					title: slot.lesson?.topic ?? void 0,
-					children: slot.subjectId == null ? "" : slot.subjectTitle ?? "Неизвестный предмет"
+					children: slot.subjectId == null ? "" : slot.subjectTitle ?? "Невідомий предмет"
 				}),
 				u("div", {
 					class: "dp-hw",
@@ -726,7 +752,7 @@
 								checked: isDone,
 								onChange: () => onToggle(key)
 							}), u("span", { children: h.text })]
-						}, key) });
+						}) }, key);
 					})] }))
 				}),
 				u("div", {
@@ -1045,7 +1071,8 @@
 			})]
 		});
 	}
-	var WEEK_LABEL = ["Нечётная", "Чётная"];
+	var WEEK_LABEL = ["Непарний", "Парний"];
+	var WEEK_LABEL_GEN = ["непарного", "парного"];
 	function Schedule() {
 		const [{ subjects }] = useDiaryContext();
 		const [{ schedule }, { update }] = useScheduleContext();
@@ -1055,14 +1082,14 @@
 		const knownIds = T(() => new Set(subjects.map((s) => s.id)), [subjects]);
 		const otherWeek = week === 0 ? 1 : 0;
 		const onCopy = () => {
-			if (window.confirm(`Заменить ${WEEK_LABEL[otherWeek].toLowerCase()} неделю копией ${WEEK_LABEL[week].toLowerCase()}?`)) update((s) => copyWeek(s, week));
+			if (window.confirm(`Замінити ${WEEK_LABEL[otherWeek].toLowerCase()} тиждень копією ${WEEK_LABEL_GEN[week]}?`)) update((s) => copyWeek(s, week));
 		};
 		return u("div", {
 			class: "dp-card dp-card--wide",
 			children: [
 				u("p", {
 					class: "dp-sched-hint",
-					children: "Для каждого дня выберите, какой урок первый, второй и так далее. Если недели отличаются, заполните одну, скопируйте во вторую и поправьте отличия."
+					children: "Для кожного дня оберіть, який урок перший, другий і так далі. Якщо тижні відрізняються, заповніть один, скопіюйте в інший і виправте відмінності."
 				}),
 				u("div", {
 					class: "dp-sched-controls",
@@ -1072,14 +1099,14 @@
 							children: [u("span", {
 								class: "dp-sched-label",
 								children: [
-									"Эта неделя (",
+									"Цей тиждень (",
 									formatWeekTitle(thisWeek),
 									")"
 								]
 							}), u("div", {
 								class: "dp-seg",
 								role: "group",
-								"aria-label": "Какая сейчас неделя",
+								"aria-label": "Який зараз тиждень",
 								children: [0, 1].map((i) => u("button", {
 									class: `dp-seg-btn${currentIdx === i ? " dp-seg-btn--active" : ""}`,
 									"aria-pressed": currentIdx === i,
@@ -1092,16 +1119,16 @@
 							class: "dp-sched-control",
 							children: [u("span", {
 								class: "dp-sched-label",
-								children: "Редактирую"
+								children: "Редагую"
 							}), u("div", {
 								class: "dp-seg",
 								role: "group",
-								"aria-label": "Какую неделю редактировать",
+								"aria-label": "Який тиждень редагувати",
 								children: [0, 1].map((i) => u("button", {
 									class: `dp-seg-btn${week === i ? " dp-seg-btn--active" : ""}`,
 									"aria-pressed": week === i,
 									onClick: () => setWeek(i),
-									children: [WEEK_LABEL[i], currentIdx === i ? " (сейчас)" : ""]
+									children: [WEEK_LABEL[i], currentIdx === i ? " (зараз)" : ""]
 								}, i))
 							})]
 						}),
@@ -1109,9 +1136,9 @@
 							class: "dp-btn",
 							onClick: onCopy,
 							children: [
-								"Скопировать в ",
+								"Скопіювати в ",
 								WEEK_LABEL[otherWeek].toLowerCase(),
-								" неделю"
+								" тиждень"
 							]
 						})
 					]
@@ -1141,12 +1168,12 @@
 											children: [
 												u("option", {
 													value: "",
-													children: "— нет урока —"
+													children: "— немає уроку —"
 												}),
 												value != null && !knownIds.has(value) && u("option", {
 													value: String(value),
 													children: [
-														"Неизвестный предмет (",
+														"Невідомий предмет (",
 														value,
 														")"
 													]
@@ -1169,7 +1196,7 @@
 											class: "dp-btn",
 											disabled: slots.length === 0,
 											onClick: () => update((s) => removeLastSlot(s, week, d)),
-											children: "− последний"
+											children: "− останній"
 										})]
 									})
 								]
@@ -1194,8 +1221,8 @@
 			label: "Розклад"
 		}
 	];
-	var Tabs = ({ onClose }) => {
-		const [state, { load }] = useDiaryContext();
+	var Tabs = ({ onClose, onLogout }) => {
+		const [state, { load, reset }] = useDiaryContext();
 		const [activeTab, setActiveTab] = d(0);
 		h(() => {
 			if (state.status === DiaryStateStatus.idle) load();
@@ -1229,8 +1256,16 @@
 							u("button", {
 								class: "dp-btn",
 								disabled: loading,
-								onClick: () => load({ force: true }),
+								onClick: () => load(),
 								children: "Оновити"
+							}),
+							u("button", {
+								class: "dp-btn",
+								onClick: () => {
+									reset();
+									onLogout();
+								},
+								children: "Вийти"
 							}),
 							u("button", {
 								class: "dp-btn dp-btn--error",
@@ -1244,14 +1279,14 @@
 					class: "dp-error",
 					role: "alert",
 					children: [
-						"Не вдалося загрузити дані: ",
+						"Не вдалося завантажити дані: ",
 						state.message || "невідома помилка",
 						". Натисни «Оновити», щоб повторити."
 					]
 				}),
 				!hasData && !failed && !showTabs && u("p", {
 					class: "dp-muted dp-state",
-					children: "Загрузка щоденника…"
+					children: "Завантаження щоденника…"
 				}),
 				showTabs && 0 === activeTab && u(Diary, { onOpenSchedule: () => setActiveTab(2) }),
 				showTabs && 1 === activeTab && u(Average, {}),
@@ -1267,8 +1302,13 @@
 			e.preventDefault();
 			e.stopPropagation();
 			const result = setAccessItems(form.current?.user?.value, form.current?.access?.value);
-			if (!result) alert("Данні не встановлено! Спробуй ще раз!");
+			if (!result) alert("Дані не збережено! Спробуй ще раз!");
 			setSuccessData(result);
+		};
+		const handleLogout = () => {
+			clearAccessItems();
+			setOpen(false);
+			setSuccessData(false);
 		};
 		h(() => {
 			const accessValues = getAccessItems();
@@ -1279,26 +1319,41 @@
 			onClick: () => setOpen(true),
 			children: "Щоденник+"
 		}) : u("form", {
-			class: "fab",
+			class: "fab fab-form",
 			ref: form,
 			onSubmit: handleSetAccessItems,
 			children: [
+				u("span", {
+					class: "fab-form-title",
+					children: "Щоденник+"
+				}),
 				u("input", {
 					id: "user",
-					type: "text"
+					type: "text",
+					placeholder: "Ключ користувача",
+					"aria-label": "Ключ користувача",
+					autocomplete: "off",
+					required: true
 				}),
 				u("input", {
 					id: "access",
-					type: "text"
+					type: "text",
+					placeholder: "Ключ доступу",
+					"aria-label": "Ключ доступу",
+					autocomplete: "off",
+					required: true
 				}),
 				u("button", {
 					type: "submit",
 					children: "Увійти"
 				})
 			]
-		}), open && u(Tabs, { onClose: () => setOpen(false) })] }) });
+		}), open && u(Tabs, {
+			onClose: () => setOpen(false),
+			onLogout: handleLogout
+		})] }) });
 	}
-	var styles_default = ".fab{z-index:2147483647;color:#fff;background:#e53935;border:0;border-radius:8px;padding:10px 14px;position:fixed;bottom:16px;right:16px}.overlay{z-index:2147483647;color:#222;background:#fff;padding:24px;font-family:sans-serif;position:fixed;inset:0}.dp-root{--dp-desk:#d8d3c5;--dp-paper:#fbf7ea;--dp-line:#bcd0e8;--dp-margin:#e07a7a;--dp-ink:#24408e;--dp-text:#2b2b2b;--dp-muted:#7b7667;--dp-accent:#c8102e;--dp-good:#1f7a3d;--dp-mid:#24408e;--dp-low:#b3261e;--dp-print:\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif;--dp-hand:\"Bradley Hand\", \"Segoe Print\", \"Comic Sans MS\", \"Marker Felt\", cursive;--dp-ui:system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;box-sizing:border-box;background:var(--dp-desk);height:100%;color:var(--dp-text);font:15px/1.4 var(--dp-ui);padding:16px 24px 40px;overflow:auto}.dp-root *,.dp-root :before,.dp-root :after{box-sizing:border-box}.dp-root button{font:inherit;color:inherit;cursor:pointer}.dp-root :focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}.dp-muted{color:var(--dp-muted)}.dp-top{justify-content:space-between;align-items:flex-end;gap:12px;max-width:1200px;margin:0 auto;display:flex}.dp-tabs{gap:4px;display:flex}.dp-tab{font-family:var(--dp-print);background:0 0;border:0;border-bottom:3px solid #0000;padding:8px 18px;font-size:18px}.dp-tab--active{border-bottom-color:var(--dp-accent);font-weight:700}.dp-top-right{align-items:center;gap:10px;padding-bottom:6px;display:flex}.dp-btn{background:var(--dp-paper);border:1px solid #b2ab98;border-radius:6px;padding:6px 12px}.dp-btn--error{background:var(--dp-margin);color:#fff!important}.dp-btn:hover:not(:disabled){background:#fff}.dp-btn--error:hover{background:var(--dp-low)!important;color:#fff!important}.dp-btn:disabled{opacity:.5;cursor:default}.dp-btn--active{border-color:var(--dp-accent);color:var(--dp-accent);font-weight:600}.dp-error{border:1px solid var(--dp-low);color:#6d1510;background:#fbe3e1;border-radius:6px;max-width:1200px;margin:14px auto 0;padding:10px 14px}.dp-state{max-width:1200px;margin:24px auto}.dp-weeknav{flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;max-width:1200px;margin:16px auto 0;display:flex}.dp-week-title{font:italic 700 22px/1.2 var(--dp-print);text-align:center;min-width:17ch;margin:0}.dp-spread{background:var(--dp-paper);border-radius:6px;grid-template-columns:1fr 1fr;max-width:1200px;margin:14px auto 0;display:grid;position:relative;box-shadow:0 8px 28px #3c321e38}.dp-spread:before{content:\"\";pointer-events:none;background:linear-gradient(90deg,#0000,#3c321e21 50%,#0000);width:56px;position:absolute;top:0;bottom:0;left:50%;transform:translate(-50%)}.dp-page{padding:20px 28px 12px 48px;position:relative}.dp-page:before{content:\"\";background:var(--dp-margin);opacity:.75;width:2px;position:absolute;top:0;bottom:0;left:32px}.dp-day{margin-bottom:22px}.dp-day-head{border-bottom:2px solid var(--dp-ink);align-items:baseline;gap:10px;padding-bottom:3px;display:flex}.dp-day--today .dp-day-head{border-bottom-color:var(--dp-accent)}.dp-day-name{font:italic 700 20px/1.2 var(--dp-print)}.dp-day-date{font:14px var(--dp-print);color:var(--dp-muted)}.dp-today-badge{font:17px var(--dp-hand);color:var(--dp-accent);margin-left:auto;transform:rotate(-3deg)}.dp-row{border-bottom:1px solid var(--dp-line);grid-template-columns:22px 9.5em 1fr 40px;align-items:center;gap:8px;min-height:44px;padding:4px 0;display:grid;position:relative}.dp-row--empty{font:italic 14px var(--dp-print);color:var(--dp-muted);padding-top:10px;display:block}.dp-row-info-icon{border:1px solid var(--dp-good);width:16px;height:16px;font:700 14px var(--dp-hand);color:var(--dp-good);text-align:center;cursor:pointer;background:#fff;border-radius:50%;margin-left:4px;display:inline-block}.dp-row-info-popup{z-index:1;background:#fff;border-radius:5px;flex-direction:column;gap:16px;width:300px;padding:16px;font-size:14px;display:flex;position:absolute;top:0;box-shadow:0 8px 28px #3c321e38}.dp-row-info-popup span{color:#000;font-size:16px;font-style:normal}.dp-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-subject{font:600 14px/1.25 var(--dp-print);color:var(--c,var(--dp-text))}.dp-hw{font:17px/1.25 var(--dp-hand);color:var(--dp-ink)}.dp-hw-item{white-space:pre-line;cursor:pointer;align-items:baseline;gap:8px;padding:1px 0;display:flex}.dp-hw-item input{accent-color:var(--dp-accent);flex:none;transform:translateY(2px)}.dp-hw-item--done span{opacity:.45;text-decoration:line-through}.dp-side{justify-content:center;display:flex}.dp-abs{font:700 22px var(--dp-hand);color:var(--dp-low)}.dp-mark{min-width:30px;height:30px;font:700 17px var(--dp-hand);border:2px solid;border-radius:50%;place-items:center;padding:0 4px;display:inline-grid}.dp-mark--good{color:var(--dp-good)}.dp-mark--mid{color:var(--dp-mid)}.dp-mark--low{color:var(--dp-low)}.dp-card{background:var(--dp-paper);border-radius:6px;max-width:1000px;margin:16px auto 0;padding:18px 24px 8px;box-shadow:0 8px 28px #3c321e38}.dp-period{flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px;display:flex}.dp-presets{flex-wrap:wrap;gap:8px;display:flex}.dp-date{align-items:center;gap:6px;display:flex}.dp-date input{font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 8px}.dp-empty-note{padding:12px 0 16px}.dp-table-wrap{overflow-x:auto}.dp-table{border-collapse:collapse;width:100%}.dp-table th{text-align:left;font:italic 700 15px var(--dp-print);border-bottom:2px solid var(--dp-ink);padding:8px 10px}.dp-table td{border-bottom:1px solid var(--dp-line);vertical-align:middle;padding:10px}.dp-table tfoot td{border-bottom:0;border-top:2px solid var(--dp-ink);font-weight:600}.dp-th-avg,.dp-td-avg{text-align:right;width:7em}.dp-td-subject{font:600 15px var(--dp-print);white-space:nowrap}.dp-dot{border-radius:50%;width:10px;height:10px;margin-right:8px;display:inline-block}.dp-chips{flex-wrap:wrap;gap:6px;display:flex}.dp-avg{font:700 22px var(--dp-hand)}.dp-avg--good{color:var(--dp-good)}.dp-avg--mid{color:var(--dp-mid)}.dp-avg--low{color:var(--dp-low)}@media (width<=900px){.dp-spread{grid-template-columns:1fr}.dp-spread:before{display:none}.dp-root{padding:12px}.dp-page{padding-right:16px}}@media (width<=500px){.dp-top{flex-direction:column-reverse;align-items:center}.dp-top-right{align-self:flex-end}.dp-page{padding:4px}.dp-page:before{display:none}.dp-row{grid-template-columns:8px 6.5em 1fr 35px}.dp-row-info-popup{width:250px}.dp-row-info-popup p{flex-direction:column;display:flex}}.dp-banner{background:#fff4cf;border:1px solid #d9bd62;border-radius:6px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;max-width:1200px;margin:14px auto 0;padding:10px 14px;display:flex}.dp-week-center{justify-items:center;display:grid}.dp-week-parity{font:15px var(--dp-hand);color:var(--dp-ink)}.dp-hw-from{font:italic 12px var(--dp-print);color:var(--dp-muted)}.dp-hw-none{font:italic 14px var(--dp-print);color:var(--dp-muted)}.dp-extra{margin-top:8px}.dp-extra-title{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-card--wide{max-width:1200px;padding-bottom:18px}.dp-sched-hint{color:var(--dp-muted);max-width:70ch;margin:0 0 14px}.dp-sched-controls{flex-wrap:wrap;align-items:flex-end;gap:12px 24px;margin-bottom:16px;display:flex}.dp-sched-control{gap:4px;display:grid}.dp-sched-label{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-seg{border:1px solid #b2ab98;border-radius:6px;display:inline-flex;overflow:hidden}.dp-seg-btn{background:0 0;border:0;padding:6px 14px}.dp-seg-btn+.dp-seg-btn{border-left:1px solid #b2ab98}.dp-seg-btn--active{background:var(--dp-accent);color:#fff;font-weight:600}.dp-sched-scroll{overflow-x:auto}.dp-sched-grid{grid-template-columns:repeat(6,minmax(170px,1fr));gap:14px;min-width:1050px;display:grid}.dp-sched-day{flex-direction:column;gap:8px;display:flex}.dp-sched-day-name{border-bottom:2px solid var(--dp-ink);font:italic 700 18px/1.2 var(--dp-print);padding-bottom:3px}.dp-sched-slot{grid-template-columns:18px 1fr;align-items:center;gap:6px;display:grid}.dp-sched-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-select{width:100%;min-width:0;font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 6px}.dp-sched-actions{flex-wrap:wrap;gap:6px;margin-top:2px;display:flex}.dp-sched-actions .dp-btn{padding:4px 8px;font-size:13px}";
+	var styles_default = ".fab{z-index:2147483647;color:#fff;background:#e53935;border:0;border-radius:8px;padding:10px 14px;position:fixed;bottom:16px;right:16px}.fab-form{flex-direction:column;gap:6px;width:200px;font-family:sans-serif;display:flex}.fab-form-title{font-weight:600}.fab-form input,.fab-form button{font:inherit;border:0;border-radius:6px;padding:6px 8px}.fab-form button{cursor:pointer;font-weight:600}.overlay{z-index:2147483647;color:#222;background:#fff;padding:24px;font-family:sans-serif;position:fixed;inset:0}.dp-root{--dp-desk:#d8d3c5;--dp-paper:#fbf7ea;--dp-line:#bcd0e8;--dp-margin:#e07a7a;--dp-ink:#24408e;--dp-text:#2b2b2b;--dp-muted:#7b7667;--dp-accent:#c8102e;--dp-good:#1f7a3d;--dp-mid:#24408e;--dp-low:#b3261e;--dp-print:\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif;--dp-hand:\"Bradley Hand\", \"Segoe Print\", \"Comic Sans MS\", \"Marker Felt\", cursive;--dp-ui:system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;box-sizing:border-box;background:var(--dp-desk);height:100%;color:var(--dp-text);font:15px/1.4 var(--dp-ui);padding:16px 24px 40px;overflow:auto}.dp-root *,.dp-root :before,.dp-root :after{box-sizing:border-box}.dp-root button{font:inherit;color:inherit;cursor:pointer}.dp-root :focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}.dp-muted{color:var(--dp-muted)}.dp-top{justify-content:space-between;align-items:flex-end;gap:12px;max-width:1200px;margin:0 auto;display:flex}.dp-tabs{gap:4px;display:flex}.dp-tab{font-family:var(--dp-print);background:0 0;border:0;border-bottom:3px solid #0000;padding:8px 18px;font-size:18px}.dp-tab--active{border-bottom-color:var(--dp-accent);font-weight:700}.dp-top-right{align-items:center;gap:10px;padding-bottom:6px;display:flex}.dp-btn{background:var(--dp-paper);border:1px solid #b2ab98;border-radius:6px;padding:6px 12px}.dp-btn--error{background:var(--dp-margin);color:#fff!important}.dp-btn:hover:not(:disabled){background:#fff}.dp-btn--error:hover{background:var(--dp-low)!important;color:#fff!important}.dp-btn:disabled{opacity:.5;cursor:default}.dp-btn--active{border-color:var(--dp-accent);color:var(--dp-accent);font-weight:600}.dp-error{border:1px solid var(--dp-low);color:#6d1510;background:#fbe3e1;border-radius:6px;max-width:1200px;margin:14px auto 0;padding:10px 14px}.dp-state{max-width:1200px;margin:24px auto}.dp-weeknav{flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;max-width:1200px;margin:16px auto 0;display:flex}.dp-week-title{font:italic 700 22px/1.2 var(--dp-print);text-align:center;min-width:17ch;margin:0}.dp-spread{background:var(--dp-paper);border-radius:6px;grid-template-columns:1fr 1fr;max-width:1200px;margin:14px auto 0;display:grid;position:relative;box-shadow:0 8px 28px #3c321e38}.dp-spread:before{content:\"\";pointer-events:none;background:linear-gradient(90deg,#0000,#3c321e21 50%,#0000);width:56px;position:absolute;top:0;bottom:0;left:50%;transform:translate(-50%)}.dp-page{padding:20px 28px 12px 48px;position:relative}.dp-page:before{content:\"\";background:var(--dp-margin);opacity:.75;width:2px;position:absolute;top:0;bottom:0;left:32px}.dp-day{margin-bottom:22px}.dp-day-head{border-bottom:2px solid var(--dp-ink);align-items:baseline;gap:10px;padding-bottom:3px;display:flex}.dp-day--today .dp-day-head{border-bottom-color:var(--dp-accent)}.dp-day-name{font:italic 700 20px/1.2 var(--dp-print)}.dp-day-date{font:14px var(--dp-print);color:var(--dp-muted)}.dp-today-badge{font:17px var(--dp-hand);color:var(--dp-accent);margin-left:auto;transform:rotate(-3deg)}.dp-row{border-bottom:1px solid var(--dp-line);grid-template-columns:22px 9.5em 1fr 40px;align-items:center;gap:8px;min-height:44px;padding:4px 0;display:grid;position:relative}.dp-row--empty{font:italic 14px var(--dp-print);color:var(--dp-muted);padding-top:10px;display:block}.dp-row-info-icon{border:1px solid var(--dp-good);width:16px;height:16px;font:700 14px var(--dp-hand);color:var(--dp-good);text-align:center;cursor:pointer;background:#fff;border-radius:50%;margin-left:4px;display:inline-block}.dp-row-info-popup{z-index:1;background:#fff;border-radius:5px;flex-direction:column;gap:16px;width:300px;padding:16px;font-size:14px;display:flex;position:absolute;top:0;box-shadow:0 8px 28px #3c321e38}.dp-row-info-popup span{color:#000;font-size:16px;font-style:normal}.dp-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-subject{font:600 14px/1.25 var(--dp-print);color:var(--c,var(--dp-text))}.dp-hw{font:17px/1.25 var(--dp-hand);color:var(--dp-ink)}.dp-hw-item{white-space:pre-line;cursor:pointer;align-items:baseline;gap:8px;padding:1px 0;display:flex}.dp-hw-item input{accent-color:var(--dp-accent);flex:none;transform:translateY(2px)}.dp-hw-item--done span{opacity:.45;text-decoration:line-through}.dp-side{justify-content:center;display:flex}.dp-abs{font:700 22px var(--dp-hand);color:var(--dp-low)}.dp-mark{min-width:30px;height:30px;font:700 17px var(--dp-hand);border:2px solid;border-radius:50%;place-items:center;padding:0 4px;display:inline-grid}.dp-mark--good{color:var(--dp-good)}.dp-mark--mid{color:var(--dp-mid)}.dp-mark--low{color:var(--dp-low)}.dp-card{background:var(--dp-paper);border-radius:6px;max-width:1000px;margin:16px auto 0;padding:18px 24px 8px;box-shadow:0 8px 28px #3c321e38}.dp-period{flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px;display:flex}.dp-presets{flex-wrap:wrap;gap:8px;display:flex}.dp-date{align-items:center;gap:6px;display:flex}.dp-date input{font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 8px}.dp-empty-note{padding:12px 0 16px}.dp-table-wrap{overflow-x:auto}.dp-table{border-collapse:collapse;width:100%}.dp-table th{text-align:left;font:italic 700 15px var(--dp-print);border-bottom:2px solid var(--dp-ink);padding:8px 10px}.dp-table td{border-bottom:1px solid var(--dp-line);vertical-align:middle;padding:10px}.dp-table tfoot td{border-bottom:0;border-top:2px solid var(--dp-ink);font-weight:600}.dp-th-avg,.dp-td-avg{text-align:right;width:7em}.dp-td-subject{font:600 15px var(--dp-print);white-space:nowrap}.dp-dot{border-radius:50%;width:10px;height:10px;margin-right:8px;display:inline-block}.dp-chips{flex-wrap:wrap;gap:6px;display:flex}.dp-avg{font:700 22px var(--dp-hand)}.dp-avg--good{color:var(--dp-good)}.dp-avg--mid{color:var(--dp-mid)}.dp-avg--low{color:var(--dp-low)}@media (width<=900px){.dp-spread{grid-template-columns:1fr}.dp-spread:before{display:none}.dp-root{padding:12px}.dp-page{padding-right:16px}}@media (width<=500px){.dp-top{flex-direction:column-reverse;align-items:center}.dp-top-right{align-self:flex-end}.dp-page{padding:4px}.dp-page:before{display:none}.dp-row{grid-template-columns:8px 6.5em 1fr 35px}.dp-row-info-popup{width:250px}.dp-row-info-popup p{flex-direction:column;display:flex}}.dp-banner{background:#fff4cf;border:1px solid #d9bd62;border-radius:6px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;max-width:1200px;margin:14px auto 0;padding:10px 14px;display:flex}.dp-week-center{justify-items:center;display:grid}.dp-week-parity{font:15px var(--dp-hand);color:var(--dp-ink)}.dp-hw-from{font:italic 12px var(--dp-print);color:var(--dp-muted)}.dp-hw-none{font:italic 14px var(--dp-print);color:var(--dp-muted)}.dp-extra{margin-top:8px}.dp-extra-title{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-card--wide{max-width:1200px;padding-bottom:18px}.dp-sched-hint{color:var(--dp-muted);max-width:70ch;margin:0 0 14px}.dp-sched-controls{flex-wrap:wrap;align-items:flex-end;gap:12px 24px;margin-bottom:16px;display:flex}.dp-sched-control{gap:4px;display:grid}.dp-sched-label{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-seg{border:1px solid #b2ab98;border-radius:6px;display:inline-flex;overflow:hidden}.dp-seg-btn{background:0 0;border:0;padding:6px 14px}.dp-seg-btn+.dp-seg-btn{border-left:1px solid #b2ab98}.dp-seg-btn--active{background:var(--dp-accent);color:#fff;font-weight:600}.dp-sched-scroll{overflow-x:auto}.dp-sched-grid{grid-template-columns:repeat(6,minmax(170px,1fr));gap:14px;min-width:1050px;display:grid}.dp-sched-day{flex-direction:column;gap:8px;display:flex}.dp-sched-day-name{border-bottom:2px solid var(--dp-ink);font:italic 700 18px/1.2 var(--dp-print);padding-bottom:3px}.dp-sched-slot{grid-template-columns:18px 1fr;align-items:center;gap:6px;display:grid}.dp-sched-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-select{width:100%;min-width:0;font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 6px}.dp-sched-actions{flex-wrap:wrap;gap:6px;margin-top:2px;display:flex}.dp-sched-actions .dp-btn{padding:4px 8px;font-size:13px}";
 	var host = document.createElement("div");
 	document.body.appendChild(host);
 	var shadow = host.attachShadow({ mode: "open" });
