@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Diary+
-// @version      0.1.11
+// @version      0.1.12
 // @downloadURL  https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.user.js
 // @updateURL    https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.meta.js
 // @match        https://vseosvita.ua/go/olp/study/diary*
@@ -219,6 +219,24 @@
 			to: `${start + 1}-06-30`
 		};
 	}
+	function monthsBetween(from, to) {
+		const result = [];
+		let [y, m] = from.split("-").map(Number);
+		const [ty, tm] = to.split("-").map(Number);
+		while (y < ty || y === ty && m <= tm) {
+			result.push(`${y}-${pad(m)}-01`);
+			m += 1;
+			if (m > 12) {
+				m = 1;
+				y += 1;
+			}
+		}
+		return result;
+	}
+	var fmtMonthShort = new Intl.DateTimeFormat(LOCALE, { month: "short" });
+	var fmtMonthLong = new Intl.DateTimeFormat(LOCALE, { month: "long" });
+	var monthShortName = (iso) => fmtMonthShort.format(parseISO(iso));
+	var monthLongName = (iso) => fmtMonthLong.format(parseISO(iso));
 	var DEFAULT_SEARCH_PARAMS = {
 		isAjax: "1",
 		isAjaxUrl: "https://vseosvita.ua/go/olp/study/diary",
@@ -940,10 +958,251 @@
 			}
 		};
 	}
+	function gradesByMonth(lessons, from, to) {
+		const months = monthsBetween(from, to);
+		const index = new Map(months.map((m, i) => [m.slice(0, 7), i]));
+		const allMarks = months.map(() => []);
+		const bySubject = new Map();
+		for (const l of lessons) {
+			if (l.date < from || l.date > to) continue;
+			let s = bySubject.get(l.subjectId);
+			if (!s) {
+				s = {
+					subjectId: l.subjectId,
+					subject: l.subject,
+					colorNum: l.colorNum,
+					marks: months.map(() => [])
+				};
+				bySubject.set(l.subjectId, s);
+			}
+			const i = index.get(l.date.slice(0, 7));
+			if (l.mark == null || i == null) continue;
+			s.marks[i].push(l.mark);
+			allMarks[i].push(l.mark);
+		}
+		const subjects = [...bySubject.values()].map(({ marks, ...rest }) => ({
+			...rest,
+			values: marks.map(average)
+		})).sort((a, b) => a.subject.localeCompare(b.subject, "uk"));
+		return {
+			months,
+			total: allMarks.map(average),
+			stem: stemMonthly(subjects, months.length),
+			subjects
+		};
+	}
+	var STEM_SUBJECTS = [
+		"біолог",
+		"алгебр",
+		"англ",
+		"геометр",
+		"інформат",
+		"фізик",
+		"хімі"
+	];
+	function normalizeName(name) {
+		return name.toLowerCase().replace(/[ieaoxc]/g, (ch) => ({
+			i: "і",
+			e: "е",
+			a: "а",
+			o: "о",
+			x: "х",
+			c: "с"
+		})[ch]).replace(/\s+/g, " ").trim();
+	}
+	function isStemSubject(name) {
+		const n = normalizeName(name);
+		return STEM_SUBJECTS.some((stem) => n.includes(stem));
+	}
+	function stemMonthly(subjects, monthCount) {
+		const stem = subjects.filter((s) => isStemSubject(s.subject));
+		return Array.from({ length: monthCount }, (_, i) => average(stem.map((s) => s.values[i]).filter((v) => v != null)));
+	}
+	function stemAverage(subjects) {
+		return average(subjects.filter((s) => isStemSubject(s.subject)).map((s) => s.avg).filter((v) => v != null));
+	}
+	function marksTotal(subjects) {
+		const all = subjects.flatMap((s) => s.marks.map((m) => m.value));
+		return {
+			count: all.length,
+			avg: average(all)
+		};
+	}
+	var W = 720;
+	var H = 300;
+	var PAD = {
+		left: 36,
+		right: 16,
+		top: 28,
+		bottom: 32
+	};
+	var Y_MIN = 6;
+	var Y_MAX = 12;
+	var Y_TICKS = Array.from({ length: 7 }, (_, i) => Y_MIN + i);
+	var TOTAL_COLOR = "var(--dp-ink)";
+	var STEM_COLOR = "var(--dp-good)";
+	function linePath(points) {
+		let d = "";
+		let drawing = false;
+		for (const p of points) {
+			if (!p) {
+				drawing = false;
+				continue;
+			}
+			d += `${drawing ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+			drawing = true;
+		}
+		return d;
+	}
+	function GradesChart({ data, filter, onClose }) {
+		const selected = Array.isArray(filter) ? filter : [];
+		const series = filter === "stem" ? [{
+			key: "stem",
+			label: "STEM",
+			color: STEM_COLOR,
+			values: data.stem
+		}] : selected.length ? data.subjects.filter((s) => selected.includes(s.subjectId)).map((s) => ({
+			key: String(s.subjectId),
+			label: s.subject,
+			color: subjectColor(s.colorNum),
+			values: s.values
+		})) : [{
+			key: "total",
+			label: "Всі предмети",
+			color: TOTAL_COLOR,
+			values: data.total
+		}];
+		const hasData = series.some((s) => s.values.some((v) => v != null));
+		const n = data.months.length;
+		const plotW = W - PAD.left - PAD.right;
+		const plotH = H - PAD.top - PAD.bottom;
+		const x = (i) => PAD.left + (n > 1 ? plotW * (i + .5) / n : plotW / 2);
+		const y = (v) => PAD.top + plotH * (1 - (Math.min(Math.max(v, Y_MIN), Y_MAX) - Y_MIN) / 6);
+		const showLabels = series.length === 1;
+		return u("div", {
+			class: "dp-chart",
+			children: [u("div", {
+				class: "dp-chart-head",
+				children: [u("div", {
+					class: "dp-chart-title",
+					children: "Середня оцінка за місяцями"
+				}), u("button", {
+					class: "dp-btn",
+					onClick: onClose,
+					children: "Закрити"
+				})]
+			}), !hasData ? u("p", {
+				class: "dp-muted dp-empty-note",
+				children: filter === "stem" ? "STEM-предмети поки без оцінок у цьому навчальному році." : selected.length ? "Обрані предмети поки без оцінок у цьому навчальному році." : "У цьому навчальному році поки без оцінок."
+			}) : u(preact.Fragment, { children: [u("svg", {
+				class: "dp-chart-svg",
+				viewBox: `0 0 ${W} ${H}`,
+				role: "img",
+				"aria-label": "Графік середньої оцінки за місяцями",
+				children: [
+					Y_TICKS.map((t) => u("g", { children: [u("line", {
+						class: "dp-chart-grid",
+						x1: PAD.left,
+						x2: W - PAD.right,
+						y1: y(t),
+						y2: y(t)
+					}), u("text", {
+						class: "dp-chart-tick",
+						x: PAD.left - 8,
+						y: y(t),
+						"text-anchor": "end",
+						"dominant-baseline": "middle",
+						children: t
+					})] }, t)),
+					data.months.map((m, i) => u("text", {
+						class: "dp-chart-tick",
+						x: x(i),
+						y: H - PAD.bottom + 20,
+						"text-anchor": "middle",
+						children: monthShortName(m)
+					}, m)),
+					series.map((s) => {
+						const points = s.values.map((v, i) => v == null ? null : {
+							x: x(i),
+							y: y(v)
+						});
+						return u("g", { children: [u("path", {
+							class: "dp-chart-line",
+							d: linePath(points),
+							stroke: s.color
+						}), points.map((p, i) => p ? u("g", { children: [u("circle", {
+							class: "dp-chart-point",
+							cx: p.x,
+							cy: p.y,
+							r: 4.5,
+							fill: s.color,
+							children: u("title", { children: `${s.label}, ${monthLongName(data.months[i])}: ${formatAvg(s.values[i])}` })
+						}), showLabels && u("text", {
+							class: "dp-chart-value",
+							x: p.x,
+							y: p.y - 10,
+							"text-anchor": "middle",
+							fill: s.color,
+							children: formatAvg(s.values[i])
+						})] }, i) : null)] }, s.key);
+					})
+				]
+			}), u("div", {
+				class: "dp-chart-legend",
+				children: series.map((s) => u("span", {
+					class: "dp-chart-legend-item",
+					children: [u("span", {
+						class: "dp-chart-swatch",
+						style: `background:${s.color}`
+					}), s.label]
+				}, s.key))
+			})] })]
+		});
+	}
+	function toggleSubject(f, id) {
+		if (!Array.isArray(f)) return [id];
+		const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+		return next.length ? next : "all";
+	}
+	function GradesFilter({ subjects, filter, onChange }) {
+		const selected = Array.isArray(filter) ? filter : [];
+		return u("div", {
+			class: "dp-grades-filter",
+			children: [
+				u("span", {
+					class: "dp-grades-filter-label",
+					children: "Предмети:"
+				}),
+				u("button", {
+					class: `dp-btn${filter === "all" ? " dp-btn--active" : ""}`,
+					"aria-pressed": filter === "all",
+					onClick: () => onChange("all"),
+					children: "Всі предмети"
+				}),
+				u("button", {
+					class: `dp-btn${filter === "stem" ? " dp-btn--active" : ""}`,
+					"aria-pressed": filter === "stem",
+					onClick: () => onChange("stem"),
+					children: "STEM"
+				}),
+				subjects.map((s) => u("button", {
+					class: `dp-btn dp-grades-opt${selected.includes(s.subjectId) ? " dp-btn--active" : ""}`,
+					"aria-pressed": selected.includes(s.subjectId),
+					onClick: () => onChange(toggleSubject(filter, s.subjectId)),
+					children: [u("span", {
+						class: "dp-dot",
+						style: `background:${subjectColor(s.colorNum)}`
+					}), s.subject]
+				}, s.subjectId))
+			]
+		});
+	}
 	function Average() {
 		const [{ lessons }] = useDiaryContext();
 		const today = todayISO();
 		const [range, setRange] = d(() => monthRange(today));
+		const [chartOpen, setChartOpen] = d(false);
+		const [filter, setFilter] = d("all");
 		const presets = T(() => {
 			const { from, to } = studyYearRange(todayISO());
 			return [
@@ -965,6 +1224,38 @@
 			];
 		}, [lessons, today]);
 		const report = T(() => gradesBySubject(lessons, range.from, range.to), [lessons, range]);
+		const yearData = T(() => {
+			const { from, to } = studyYearRange(todayISO());
+			return gradesByMonth(lessons, from, to);
+		}, [lessons]);
+		const activeFilter = T(() => {
+			if (!Array.isArray(filter)) return filter;
+			const ids = new Set(yearData.subjects.map((s) => s.subjectId));
+			const kept = filter.filter((id) => ids.has(id));
+			return kept.length ? kept : "all";
+		}, [filter, yearData]);
+		const table = T(() => {
+			if (activeFilter === "all") return {
+				rows: report.subjects,
+				label: "Всі предмети",
+				...report.total
+			};
+			if (activeFilter === "stem") {
+				const rows = report.subjects.filter((s) => isStemSubject(s.subject));
+				return {
+					rows,
+					label: "STEM",
+					count: marksTotal(rows).count,
+					avg: stemAverage(rows)
+				};
+			}
+			const rows = report.subjects.filter((s) => activeFilter.includes(s.subjectId));
+			return {
+				rows,
+				label: "Обрані предмети",
+				...marksTotal(rows)
+			};
+		}, [report, activeFilter]);
 		const update = (key, value) => {
 			if (value) setRange((r) => ({
 				...r,
@@ -973,102 +1264,121 @@
 		};
 		return u("div", {
 			class: "dp-card",
-			children: [u("div", {
-				class: "dp-period",
-				children: [
-					u("div", {
-						class: "dp-presets",
-						children: presets.map((p) => u("button", {
-							class: `dp-btn${p.range.from === range.from && p.range.to === range.to ? " dp-btn--active" : ""}`,
-							onClick: () => setRange(p.range),
-							children: p.label
-						}, p.label))
-					}),
-					u("label", {
-						class: "dp-date",
+			children: [
+				u("div", {
+					class: "dp-period",
+					children: [
+						u("div", {
+							class: "dp-presets",
+							children: presets.map((p) => u("button", {
+								class: `dp-btn${p.range.from === range.from && p.range.to === range.to ? " dp-btn--active" : ""}`,
+								onClick: () => setRange(p.range),
+								children: p.label
+							}, p.label))
+						}),
+						u("label", {
+							class: "dp-date",
+							children: [
+								"з",
+								" ",
+								u("input", {
+									type: "date",
+									value: range.from,
+									onInput: (e) => update("from", e.currentTarget.value)
+								})
+							]
+						}),
+						u("label", {
+							class: "dp-date",
+							children: [
+								"по",
+								" ",
+								u("input", {
+									type: "date",
+									value: range.to,
+									onInput: (e) => update("to", e.currentTarget.value)
+								})
+							]
+						}),
+						u("button", {
+							class: `dp-btn dp-chart-toggle${chartOpen ? " dp-btn--active" : ""}`,
+							"aria-expanded": chartOpen,
+							onClick: () => setChartOpen((o) => !o),
+							children: "Графік за місяцями"
+						})
+					]
+				}),
+				u(GradesFilter, {
+					subjects: yearData.subjects,
+					filter: activeFilter,
+					onChange: setFilter
+				}),
+				chartOpen && u(GradesChart, {
+					data: yearData,
+					filter: activeFilter,
+					onClose: () => setChartOpen(false)
+				}),
+				table.rows.length === 0 ? u("p", {
+					class: "dp-muted dp-empty-note",
+					children: report.subjects.length === 0 ? "За обраний період уроків немає. Обери інший період." : activeFilter === "stem" ? "За обраний період уроків STEM-предметів немає. Обери інший період або фільтр." : "За обраний період уроків з обраних предметів немає. Обери інший період або предмети."
+				}) : u("div", {
+					class: "dp-table-wrap",
+					children: u("table", {
+						class: "dp-table",
 						children: [
-							"з",
-							" ",
-							u("input", {
-								type: "date",
-								value: range.from,
-								onInput: (e) => update("from", e.currentTarget.value)
-							})
-						]
-					}),
-					u("label", {
-						class: "dp-date",
-						children: [
-							"по",
-							" ",
-							u("input", {
-								type: "date",
-								value: range.to,
-								onInput: (e) => update("to", e.currentTarget.value)
-							})
+							u("thead", { children: u("tr", { children: [
+								u("th", { children: "Предмет" }),
+								u("th", { children: "Оцінки" }),
+								u("th", {
+									class: "dp-th-avg",
+									children: "Середня"
+								})
+							] }) }),
+							u("tbody", { children: table.rows.map((s) => u("tr", { children: [
+								u("td", {
+									class: "dp-td-subject",
+									children: [u("span", {
+										class: "dp-dot",
+										style: `background:${subjectColor(s.colorNum)}`
+									}), s.subject]
+								}),
+								u("td", { children: s.marks.length ? u("div", {
+									class: "dp-chips",
+									children: s.marks.map((m, i) => u("span", {
+										class: `dp-mark dp-mark--${markTone(m.value)}`,
+										title: formatDayMonth(m.date),
+										children: m.value
+									}, i))
+								}) : u("span", {
+									class: "dp-muted",
+									children: "поки без оцінок"
+								}) }),
+								u("td", {
+									class: "dp-td-avg",
+									children: u("span", {
+										class: s.avg == null ? "dp-muted" : `dp-avg dp-avg--${markTone(s.avg)}`,
+										children: formatAvg(s.avg)
+									})
+								})
+							] }, s.subjectId)) }),
+							u("tfoot", { children: u("tr", { children: [
+								u("td", { children: table.label }),
+								u("td", {
+									class: "dp-muted",
+									children: ["оцінок: ", table.count]
+								}),
+								u("td", {
+									class: "dp-td-avg",
+									children: u("span", {
+										class: table.avg == null ? "dp-muted" : `dp-avg dp-avg--${markTone(table.avg)}`,
+										children: formatAvg(table.avg)
+									})
+								})
+							] }) })
 						]
 					})
-				]
-			}), report.subjects.length === 0 ? u("p", {
-				class: "dp-muted dp-empty-note",
-				children: "За обраний період уроків немає. Виберіть інший період."
-			}) : u("div", {
-				class: "dp-table-wrap",
-				children: u("table", {
-					class: "dp-table",
-					children: [
-						u("thead", { children: u("tr", { children: [
-							u("th", { children: "Предмет" }),
-							u("th", { children: "Оцінки" }),
-							u("th", {
-								class: "dp-th-avg",
-								children: "Середня"
-							})
-						] }) }),
-						u("tbody", { children: report.subjects.map((s) => u("tr", { children: [
-							u("td", {
-								class: "dp-td-subject",
-								children: [u("span", {
-									class: "dp-dot",
-									style: `background:${subjectColor(s.colorNum)}`
-								}), s.subject]
-							}),
-							u("td", { children: s.marks.length ? u("div", {
-								class: "dp-chips",
-								children: s.marks.map((m, i) => u("span", {
-									class: `dp-mark dp-mark--${markTone(m.value)}`,
-									title: formatDayMonth(m.date),
-									children: m.value
-								}, i))
-							}) : u("span", {
-								class: "dp-muted",
-								children: "поки без оцінок"
-							}) }),
-							u("td", {
-								class: "dp-td-avg",
-								children: u("span", {
-									class: s.avg == null ? "dp-muted" : `dp-avg dp-avg--${markTone(s.avg)}`,
-									children: formatAvg(s.avg)
-								})
-							})
-						] }, s.subjectId)) }),
-						u("tfoot", { children: u("tr", { children: [
-							u("td", { children: "Всі предмети" }),
-							u("td", {
-								class: "dp-muted",
-								children: ["оцінок: ", report.total.count]
-							}),
-							u("td", {
-								class: "dp-td-avg",
-								children: u("span", {
-									class: report.total.avg == null ? "dp-muted" : `dp-avg dp-avg--${markTone(report.total.avg)}`,
-									children: formatAvg(report.total.avg)
-								})
-							})
-						] }) })
-					]
 				})
-			})]
+			]
 		});
 	}
 	var WEEK_LABEL = ["Непарний", "Парний"];
@@ -1349,7 +1659,7 @@
 			onLogout: handleLogout
 		})] }) });
 	}
-	var styles_default = ".fab{z-index:2147483647;color:#fff;background:#e53935;border:0;border-radius:8px;padding:10px 14px;position:fixed;bottom:16px;right:16px}.fab-form{flex-direction:column;gap:6px;width:200px;font-family:sans-serif;display:flex}.fab-form-title{font-weight:600}.fab-form input,.fab-form button{font:inherit;border:0;border-radius:6px;padding:6px 8px}.fab-form button{cursor:pointer;font-weight:600}.overlay{z-index:2147483647;color:#222;background:#fff;padding:24px;font-family:sans-serif;position:fixed;inset:0}.dp-root{--dp-desk:#d8d3c5;--dp-paper:#fbf7ea;--dp-line:#bcd0e8;--dp-margin:#e07a7a;--dp-ink:#24408e;--dp-text:#2b2b2b;--dp-muted:#7b7667;--dp-accent:#c8102e;--dp-good:#1f7a3d;--dp-mid:#24408e;--dp-low:#b3261e;--dp-print:\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif;--dp-hand:\"Bradley Hand\", \"Segoe Print\", \"Comic Sans MS\", \"Marker Felt\", cursive;--dp-ui:system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;box-sizing:border-box;background:var(--dp-desk);height:100%;color:var(--dp-text);font:15px/1.4 var(--dp-ui);padding:16px 24px 40px;overflow:auto}.dp-root *,.dp-root :before,.dp-root :after{box-sizing:border-box}.dp-root button{font:inherit;color:inherit;cursor:pointer}.dp-root :focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}.dp-muted{color:var(--dp-muted)}.dp-top{justify-content:space-between;align-items:flex-end;gap:12px;max-width:1200px;margin:0 auto;display:flex}.dp-tabs{gap:4px;display:flex}.dp-tab{font-family:var(--dp-print);background:0 0;border:0;border-bottom:3px solid #0000;padding:8px 18px;font-size:18px}.dp-tab--active{border-bottom-color:var(--dp-accent);font-weight:700}.dp-top-right{align-items:center;gap:10px;padding-bottom:6px;display:flex}.dp-btn{background:var(--dp-paper);border:1px solid #b2ab98;border-radius:6px;padding:6px 12px}.dp-btn--error{background:var(--dp-margin);color:#fff!important}.dp-btn:hover:not(:disabled){background:#fff}.dp-btn--error:hover{background:var(--dp-low)!important;color:#fff!important}.dp-btn:disabled{opacity:.5;cursor:default}.dp-btn--active{border-color:var(--dp-accent);color:var(--dp-accent);font-weight:600}.dp-error{border:1px solid var(--dp-low);color:#6d1510;background:#fbe3e1;border-radius:6px;max-width:1200px;margin:14px auto 0;padding:10px 14px}.dp-state{max-width:1200px;margin:24px auto}.dp-weeknav{flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;max-width:1200px;margin:16px auto 0;display:flex}.dp-week-title{font:italic 700 22px/1.2 var(--dp-print);text-align:center;min-width:17ch;margin:0}.dp-spread{background:var(--dp-paper);border-radius:6px;grid-template-columns:1fr 1fr;max-width:1200px;margin:14px auto 0;display:grid;position:relative;box-shadow:0 8px 28px #3c321e38}.dp-spread:before{content:\"\";pointer-events:none;background:linear-gradient(90deg,#0000,#3c321e21 50%,#0000);width:56px;position:absolute;top:0;bottom:0;left:50%;transform:translate(-50%)}.dp-page{padding:20px 28px 12px 48px;position:relative}.dp-page:before{content:\"\";background:var(--dp-margin);opacity:.75;width:2px;position:absolute;top:0;bottom:0;left:32px}.dp-day{margin-bottom:22px}.dp-day-head{border-bottom:2px solid var(--dp-ink);align-items:baseline;gap:10px;padding-bottom:3px;display:flex}.dp-day--today .dp-day-head{border-bottom-color:var(--dp-accent)}.dp-day-name{font:italic 700 20px/1.2 var(--dp-print)}.dp-day-date{font:14px var(--dp-print);color:var(--dp-muted)}.dp-today-badge{font:17px var(--dp-hand);color:var(--dp-accent);margin-left:auto;transform:rotate(-3deg)}.dp-row{border-bottom:1px solid var(--dp-line);grid-template-columns:22px 9.5em 1fr 40px;align-items:center;gap:8px;min-height:44px;padding:4px 0;display:grid;position:relative}.dp-row--empty{font:italic 14px var(--dp-print);color:var(--dp-muted);padding-top:10px;display:block}.dp-row-info-icon{border:1px solid var(--dp-good);width:16px;height:16px;font:700 14px var(--dp-hand);color:var(--dp-good);text-align:center;cursor:pointer;background:#fff;border-radius:50%;margin-left:4px;display:inline-block}.dp-row-info-popup{z-index:1;background:#fff;border-radius:5px;flex-direction:column;gap:16px;width:300px;padding:16px;font-size:14px;display:flex;position:absolute;top:0;box-shadow:0 8px 28px #3c321e38}.dp-row-info-popup span{color:#000;font-size:16px;font-style:normal}.dp-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-subject{font:600 14px/1.25 var(--dp-print);color:var(--c,var(--dp-text))}.dp-hw{font:17px/1.25 var(--dp-hand);color:var(--dp-ink)}.dp-hw-item{white-space:pre-line;cursor:pointer;align-items:baseline;gap:8px;padding:1px 0;display:flex}.dp-hw-item input{accent-color:var(--dp-accent);flex:none;transform:translateY(2px)}.dp-hw-item--done span{opacity:.45;text-decoration:line-through}.dp-side{justify-content:center;display:flex}.dp-abs{font:700 22px var(--dp-hand);color:var(--dp-low)}.dp-mark{min-width:30px;height:30px;font:700 17px var(--dp-hand);border:2px solid;border-radius:50%;place-items:center;padding:0 4px;display:inline-grid}.dp-mark--good{color:var(--dp-good)}.dp-mark--mid{color:var(--dp-mid)}.dp-mark--low{color:var(--dp-low)}.dp-card{background:var(--dp-paper);border-radius:6px;max-width:1000px;margin:16px auto 0;padding:18px 24px 8px;box-shadow:0 8px 28px #3c321e38}.dp-period{flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px;display:flex}.dp-presets{flex-wrap:wrap;gap:8px;display:flex}.dp-date{align-items:center;gap:6px;display:flex}.dp-date input{font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 8px}.dp-empty-note{padding:12px 0 16px}.dp-table-wrap{overflow-x:auto}.dp-table{border-collapse:collapse;width:100%}.dp-table th{text-align:left;font:italic 700 15px var(--dp-print);border-bottom:2px solid var(--dp-ink);padding:8px 10px}.dp-table td{border-bottom:1px solid var(--dp-line);vertical-align:middle;padding:10px}.dp-table tfoot td{border-bottom:0;border-top:2px solid var(--dp-ink);font-weight:600}.dp-th-avg,.dp-td-avg{text-align:right;width:7em}.dp-td-subject{font:600 15px var(--dp-print);white-space:nowrap}.dp-dot{border-radius:50%;width:10px;height:10px;margin-right:8px;display:inline-block}.dp-chips{flex-wrap:wrap;gap:6px;display:flex}.dp-avg{font:700 22px var(--dp-hand)}.dp-avg--good{color:var(--dp-good)}.dp-avg--mid{color:var(--dp-mid)}.dp-avg--low{color:var(--dp-low)}@media (width<=900px){.dp-spread{grid-template-columns:1fr}.dp-spread:before{display:none}.dp-root{padding:12px}.dp-page{padding-right:16px}}@media (width<=500px){.dp-top{flex-direction:column-reverse;align-items:center}.dp-top-right{align-self:flex-end}.dp-page{padding:4px}.dp-page:before{display:none}.dp-row{grid-template-columns:8px 6.5em 1fr 35px}.dp-row-info-popup{width:250px}.dp-row-info-popup p{flex-direction:column;display:flex}}.dp-banner{background:#fff4cf;border:1px solid #d9bd62;border-radius:6px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;max-width:1200px;margin:14px auto 0;padding:10px 14px;display:flex}.dp-week-center{justify-items:center;display:grid}.dp-week-parity{font:15px var(--dp-hand);color:var(--dp-ink)}.dp-hw-from{font:italic 12px var(--dp-print);color:var(--dp-muted)}.dp-hw-none{font:italic 14px var(--dp-print);color:var(--dp-muted)}.dp-extra{margin-top:8px}.dp-extra-title{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-card--wide{max-width:1200px;padding-bottom:18px}.dp-sched-hint{color:var(--dp-muted);max-width:70ch;margin:0 0 14px}.dp-sched-controls{flex-wrap:wrap;align-items:flex-end;gap:12px 24px;margin-bottom:16px;display:flex}.dp-sched-control{gap:4px;display:grid}.dp-sched-label{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-seg{border:1px solid #b2ab98;border-radius:6px;display:inline-flex;overflow:hidden}.dp-seg-btn{background:0 0;border:0;padding:6px 14px}.dp-seg-btn+.dp-seg-btn{border-left:1px solid #b2ab98}.dp-seg-sub{opacity:.8;font-size:.8em;font-weight:400;display:block}.dp-seg-btn--active{background:var(--dp-desk);color:#fff;font-weight:600}.dp-sched-scroll{overflow-x:auto}.dp-sched-grid{grid-template-columns:repeat(6,minmax(170px,1fr));gap:14px;min-width:1050px;display:grid}.dp-sched-day{flex-direction:column;gap:8px;display:flex}.dp-sched-day-name{border-bottom:2px solid var(--dp-ink);font:italic 700 18px/1.2 var(--dp-print);padding-bottom:3px}.dp-sched-slot{grid-template-columns:18px 1fr;align-items:center;gap:6px;display:grid}.dp-sched-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-select{width:100%;min-width:0;font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 6px}.dp-sched-actions{flex-wrap:wrap;gap:6px;margin-top:2px;display:flex}.dp-sched-actions .dp-btn{padding:4px 8px;font-size:13px}";
+	var styles_default = ".fab{z-index:2147483647;color:#fff;background:#e53935;border:0;border-radius:8px;padding:10px 14px;position:fixed;bottom:16px;right:16px}.fab-form{flex-direction:column;gap:6px;width:200px;font-family:sans-serif;display:flex}.fab-form-title{font-weight:600}.fab-form input,.fab-form button{font:inherit;border:0;border-radius:6px;padding:6px 8px}.fab-form button{cursor:pointer;font-weight:600}.overlay{z-index:2147483647;color:#222;background:#fff;padding:24px;font-family:sans-serif;position:fixed;inset:0}.dp-root{--dp-desk:#d8d3c5;--dp-paper:#fbf7ea;--dp-line:#bcd0e8;--dp-margin:#e07a7a;--dp-ink:#24408e;--dp-text:#2b2b2b;--dp-muted:#7b7667;--dp-accent:#c8102e;--dp-good:#1f7a3d;--dp-mid:#24408e;--dp-low:#b3261e;--dp-print:\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif;--dp-hand:\"Bradley Hand\", \"Segoe Print\", \"Comic Sans MS\", \"Marker Felt\", cursive;--dp-ui:system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;box-sizing:border-box;background:var(--dp-desk);height:100%;color:var(--dp-text);font:15px/1.4 var(--dp-ui);padding:16px 24px 40px;overflow:auto}.dp-root *,.dp-root :before,.dp-root :after{box-sizing:border-box}.dp-root button{font:inherit;color:inherit;cursor:pointer}.dp-root :focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}.dp-muted{color:var(--dp-muted)}.dp-top{justify-content:space-between;align-items:flex-end;gap:12px;max-width:1200px;margin:0 auto;display:flex}.dp-tabs{gap:4px;display:flex}.dp-tab{font-family:var(--dp-print);background:0 0;border:0;border-bottom:3px solid #0000;padding:8px 18px;font-size:18px}.dp-tab--active{border-bottom-color:var(--dp-accent);font-weight:700}.dp-top-right{align-items:center;gap:10px;padding-bottom:6px;display:flex}.dp-btn{background:var(--dp-paper);border:1px solid #b2ab98;border-radius:6px;padding:6px 12px}.dp-btn--error{background:var(--dp-margin);color:#fff!important}.dp-btn:hover:not(:disabled){background:#fff}.dp-btn--error:hover{background:var(--dp-low)!important;color:#fff!important}.dp-btn:disabled{opacity:.5;cursor:default}.dp-btn--active{border-color:var(--dp-accent);color:var(--dp-accent);font-weight:600}.dp-error{border:1px solid var(--dp-low);color:#6d1510;background:#fbe3e1;border-radius:6px;max-width:1200px;margin:14px auto 0;padding:10px 14px}.dp-state{max-width:1200px;margin:24px auto}.dp-weeknav{flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;max-width:1200px;margin:16px auto 0;display:flex}.dp-week-title{font:italic 700 22px/1.2 var(--dp-print);text-align:center;min-width:17ch;margin:0}.dp-spread{background:var(--dp-paper);border-radius:6px;grid-template-columns:1fr 1fr;max-width:1200px;margin:14px auto 0;display:grid;position:relative;box-shadow:0 8px 28px #3c321e38}.dp-spread:before{content:\"\";pointer-events:none;background:linear-gradient(90deg,#0000,#3c321e21 50%,#0000);width:56px;position:absolute;top:0;bottom:0;left:50%;transform:translate(-50%)}.dp-page{padding:20px 28px 12px 48px;position:relative}.dp-page:before{content:\"\";background:var(--dp-margin);opacity:.75;width:2px;position:absolute;top:0;bottom:0;left:32px}.dp-day{margin-bottom:22px}.dp-day-head{border-bottom:2px solid var(--dp-ink);align-items:baseline;gap:10px;padding-bottom:3px;display:flex}.dp-day--today .dp-day-head{border-bottom-color:var(--dp-accent)}.dp-day-name{font:italic 700 20px/1.2 var(--dp-print)}.dp-day-date{font:14px var(--dp-print);color:var(--dp-muted)}.dp-today-badge{font:17px var(--dp-hand);color:var(--dp-accent);margin-left:auto;transform:rotate(-3deg)}.dp-row{border-bottom:1px solid var(--dp-line);grid-template-columns:22px 9.5em 1fr 40px;align-items:center;gap:8px;min-height:44px;padding:4px 0;display:grid;position:relative}.dp-row--empty{font:italic 14px var(--dp-print);color:var(--dp-muted);padding-top:10px;display:block}.dp-row-info-icon{border:1px solid var(--dp-good);width:16px;height:16px;font:700 14px var(--dp-hand);color:var(--dp-good);text-align:center;cursor:pointer;background:#fff;border-radius:50%;margin-left:4px;display:inline-block}.dp-row-info-popup{z-index:1;background:#fff;border-radius:5px;flex-direction:column;gap:16px;width:300px;padding:16px;font-size:14px;display:flex;position:absolute;top:0;box-shadow:0 8px 28px #3c321e38}.dp-row-info-popup span{color:#000;font-size:16px;font-style:normal}.dp-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-subject{font:600 14px/1.25 var(--dp-print);color:var(--c,var(--dp-text))}.dp-hw{font:17px/1.25 var(--dp-hand);color:var(--dp-ink)}.dp-hw-item{white-space:pre-line;cursor:pointer;align-items:baseline;gap:8px;padding:1px 0;display:flex}.dp-hw-item input{accent-color:var(--dp-accent);flex:none;transform:translateY(2px)}.dp-hw-item--done span{opacity:.45;text-decoration:line-through}.dp-side{justify-content:center;display:flex}.dp-abs{font:700 22px var(--dp-hand);color:var(--dp-low)}.dp-mark{min-width:30px;height:30px;font:700 17px var(--dp-hand);border:2px solid;border-radius:50%;place-items:center;padding:0 4px;display:inline-grid}.dp-mark--good{color:var(--dp-good)}.dp-mark--mid{color:var(--dp-mid)}.dp-mark--low{color:var(--dp-low)}.dp-card{background:var(--dp-paper);border-radius:6px;max-width:1000px;margin:16px auto 0;padding:18px 24px 8px;box-shadow:0 8px 28px #3c321e38}.dp-period{flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px;display:flex}.dp-presets{flex-wrap:wrap;gap:8px;display:flex}.dp-date{align-items:center;gap:6px;display:flex}.dp-date input{font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 8px}.dp-grades-filter{flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;display:flex}.dp-grades-filter .dp-btn--active{background:#fff;font-weight:600}.dp-grades-filter-label{color:var(--dp-muted);margin-right:4px}.dp-grades-opt{align-items:center;display:inline-flex}.dp-grades-opt .dp-dot{margin-right:6px}.dp-empty-note{padding:12px 0 16px}.dp-table-wrap{overflow-x:auto}.dp-table{border-collapse:collapse;width:100%}.dp-table th{text-align:left;font:italic 700 15px var(--dp-print);border-bottom:2px solid var(--dp-ink);padding:8px 10px}.dp-table td{border-bottom:1px solid var(--dp-line);vertical-align:middle;padding:10px}.dp-table tfoot td{border-bottom:0;border-top:2px solid var(--dp-ink);font-weight:600}.dp-th-avg,.dp-td-avg{text-align:right;width:7em}.dp-td-subject{font:600 15px var(--dp-print);white-space:nowrap}.dp-dot{border-radius:50%;width:10px;height:10px;margin-right:8px;display:inline-block}.dp-chips{flex-wrap:wrap;gap:6px;display:flex}.dp-avg{font:700 22px var(--dp-hand)}.dp-avg--good{color:var(--dp-good)}.dp-avg--mid{color:var(--dp-mid)}.dp-avg--low{color:var(--dp-low)}@media (width<=900px){.dp-spread{grid-template-columns:1fr}.dp-spread:before{display:none}.dp-root{padding:12px}.dp-page{padding-right:16px}}@media (width<=500px){.dp-top{flex-direction:column-reverse;align-items:center}.dp-top-right{align-self:flex-end}.dp-page{padding:4px}.dp-page:before{display:none}.dp-row{grid-template-columns:8px 6.5em 1fr 35px}.dp-row-info-popup{width:250px}.dp-row-info-popup p{flex-direction:column;display:flex}}.dp-banner{background:#fff4cf;border:1px solid #d9bd62;border-radius:6px;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;max-width:1200px;margin:14px auto 0;padding:10px 14px;display:flex}.dp-week-center{justify-items:center;display:grid}.dp-week-parity{font:15px var(--dp-hand);color:var(--dp-ink)}.dp-hw-from{font:italic 12px var(--dp-print);color:var(--dp-muted)}.dp-hw-none{font:italic 14px var(--dp-print);color:var(--dp-muted)}.dp-extra{margin-top:8px}.dp-extra-title{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-card--wide{max-width:1200px;padding-bottom:18px}.dp-sched-hint{color:var(--dp-muted);max-width:70ch;margin:0 0 14px}.dp-sched-controls{flex-wrap:wrap;align-items:flex-end;gap:12px 24px;margin-bottom:16px;display:flex}.dp-sched-control{gap:4px;display:grid}.dp-sched-label{font:italic 13px var(--dp-print);color:var(--dp-muted)}.dp-seg{border:1px solid #b2ab98;border-radius:6px;display:inline-flex;overflow:hidden}.dp-seg-btn{background:0 0;border:0;padding:6px 14px}.dp-seg-btn+.dp-seg-btn{border-left:1px solid #b2ab98}.dp-seg-sub{opacity:.8;font-size:.8em;font-weight:400;display:block}.dp-seg-btn--active{background:var(--dp-desk);color:#fff;font-weight:600}.dp-sched-scroll{overflow-x:auto}.dp-sched-grid{grid-template-columns:repeat(6,minmax(170px,1fr));gap:14px;min-width:1050px;display:grid}.dp-sched-day{flex-direction:column;gap:8px;display:flex}.dp-sched-day-name{border-bottom:2px solid var(--dp-ink);font:italic 700 18px/1.2 var(--dp-print);padding-bottom:3px}.dp-sched-slot{grid-template-columns:18px 1fr;align-items:center;gap:6px;display:grid}.dp-sched-num{font:13px var(--dp-print);color:var(--dp-muted);text-align:right}.dp-select{width:100%;min-width:0;font:inherit;background:#fff;border:1px solid #b2ab98;border-radius:6px;padding:5px 6px}.dp-sched-actions{flex-wrap:wrap;gap:6px;margin-top:2px;display:flex}.dp-sched-actions .dp-btn{padding:4px 8px;font-size:13px}.dp-chart-toggle{margin-left:auto}.dp-chart{border-top:2px solid var(--dp-ink);border-bottom:2px solid var(--dp-ink);margin-bottom:16px;padding:12px 0 8px}.dp-chart-head{justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;display:flex}.dp-chart-title{font:italic 700 17px var(--dp-print)}.dp-chart-svg{width:100%;height:auto;max-height:340px;display:block}.dp-chart-grid{stroke:var(--dp-line);stroke-width:1px}.dp-chart-tick{fill:var(--dp-muted);font-size:12px}.dp-chart-line{fill:none;stroke-width:2.5px;stroke-linejoin:round;stroke-linecap:round}.dp-chart-point{stroke:var(--dp-paper);stroke-width:1.5px;cursor:default}.dp-chart-value{font-size:12px;font-weight:700}.dp-chart-legend{flex-wrap:wrap;gap:6px 16px;font-size:14px;display:flex}.dp-chart-legend-item{align-items:center;gap:6px;display:inline-flex}.dp-chart-swatch{border-radius:2px;width:16px;height:3px;display:inline-block}";
 	var host = document.createElement("div");
 	document.body.appendChild(host);
 	var shadow = host.attachShadow({ mode: "open" });
