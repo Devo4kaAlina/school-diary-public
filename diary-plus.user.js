@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Diary+
-// @version      0.1.13
+// @version      0.1.14
 // @downloadURL  https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.user.js
 // @updateURL    https://raw.githubusercontent.com/Devo4kaAlina/school-diary-public/refs/heads/main/diary-plus.meta.js
 // @match        https://vseosvita.ua/go/olp/study/diary*
@@ -9,19 +9,7 @@
 
 (function(preact) {
 	"use strict";
-	var t;
-	var r;
-	var u$1;
-	var i$1;
-	var o = 0;
-	var f$1 = [];
-	var c = preact.options;
-	var e = c.__b;
-	var a = c.__r;
-	var v = c.diffed;
-	var l = c.__c;
-	var m = c.unmount;
-	var p = c.__;
+	var t, r, u$1, i, o = 0, f$1 = [], c = preact.options, e = c.__b, a = c.__r, v = c.diffed, l = c.__c, m = c.unmount, p = c.__;
 	function s(n, t) {
 		c.__h && c.__h(r, n, o || t), o = 0;
 		var u = r.__H || (r.__H = {
@@ -111,7 +99,7 @@
 	}, c.diffed = function(n) {
 		v && v(n);
 		var t = n.__c;
-		t && t.__H && (t.__H.__h.length && (1 !== f$1.push(t) && i$1 === c.requestAnimationFrame || ((i$1 = c.requestAnimationFrame) || w)(j)), t.__H.__.some(function(n) {
+		t && t.__H && (t.__H.__h.length && (1 !== f$1.push(t) && i === c.requestAnimationFrame || ((i = c.requestAnimationFrame) || w)(j)), t.__H.__.some(function(n) {
 			n.u && (n.__H = n.u, n.u = void 0);
 		})), u$1 = r = null;
 	}, c.__c = function(n, t) {
@@ -377,7 +365,6 @@
 		};
 	}
 	var f = 0;
-	Array.isArray;
 	function u(e, t, n, o, i, u) {
 		t || (t = {});
 		var a, c, p = t;
